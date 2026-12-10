@@ -26,8 +26,8 @@ type SearchRequest struct {
 	Resource     string
 	Filters      map[string][]string
 	FGARole      string
-	SortField    string
-	SortOrder    string
+	SortField string
+	Ascending *bool
 	Limit        int
 	Page         int
 	Cursor       string

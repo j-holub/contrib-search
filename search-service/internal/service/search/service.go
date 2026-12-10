@@ -126,7 +126,7 @@ func (s *Service) Search(ctx context.Context, req SearchRequest) (SearchResponse
 	if resource == "" && len(filters) > 0 {
 		return SearchResponse{}, fmt.Errorf("%w: filters require a resource", ErrInvalidRequest)
 	}
-	sortField, sortOrder, err := normalizeSort(req.SortField, req.SortOrder)
+	sortField, sortOrder, err := normalizeSort(req.SortField, req.Ascending)
 	if err != nil {
 		return SearchResponse{}, err
 	}
