@@ -30,10 +30,10 @@ import (
 	"strings"
 	"time"
 
+	"k8s.io/apimachinery/pkg/util/sets"
+
 	"go.platform-mesh.io/search-service/internal/service/search"
 	"go.platform-mesh.io/search-service/internal/stringset"
-
-	"k8s.io/apimachinery/pkg/util/sets"
 )
 
 // maxShardFailureReasons caps the failure messages from partial responses
@@ -166,7 +166,7 @@ func BuildQueryBody(req search.OpenSearchQuery) ([]byte, error) {
 		"query":            queryClause,
 		"track_total_hits": true,
 		"sort":             sortClause(req.SortField, req.SortOrder),
-		"_source":          map[string]any{"excludes": []string{"semantic_fields"}},
+		"_source":          map[string]any{"excludes": []string{"semantic_fields.*._semantic_info.embedding", "semantic_fields.*_semantic_info"}},
 	}
 
 	if len(req.SearchAfter) > 0 {
