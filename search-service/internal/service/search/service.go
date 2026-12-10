@@ -48,10 +48,11 @@ func logPartialPage(log *logger.Logger, page OpenSearchPage, op string) {
 }
 
 type ServiceConfig struct {
-	DefaultLimit   int
-	MaxLimit       int
-	FetchBatchSize int
-	MaxScannedHits int
+	DefaultLimit     int
+	MaxLimit         int
+	FetchBatchSize   int
+	MaxScannedHits   int
+	SemanticMinScore float64
 }
 
 type Service struct {
@@ -308,6 +309,7 @@ outer:
 			SearchAfter:            searchAfter,
 			SortField:              indexSortField,
 			SortOrder:              sortOrder,
+			SemanticMinScore:       s.cfg.SemanticMinScore,
 		})
 		s.metrics.AddOpenSearchCalls(1)
 		if err != nil {

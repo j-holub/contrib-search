@@ -50,10 +50,11 @@ type SearchIndexConfig struct {
 }
 
 type SearchConfig struct {
-	DefaultLimit   int
-	MaxLimit       int
-	FetchBatchSize int
-	MaxScannedHits int
+	DefaultLimit     int
+	MaxLimit         int
+	FetchBatchSize   int
+	MaxScannedHits   int
+	SemanticMinScore float64
 }
 
 type ServiceConfig struct {
@@ -93,10 +94,11 @@ func NewServiceConfig() *ServiceConfig {
 			Resource:                 "searchindices",
 		},
 		Search: SearchConfig{
-			DefaultLimit:   20,
-			MaxLimit:       100,
-			FetchBatchSize: 100,
-			MaxScannedHits: 1000,
+			DefaultLimit:     20,
+			MaxLimit:         100,
+			FetchBatchSize:   100,
+			MaxScannedHits:   1000,
+			SemanticMinScore: 1.0,
 		},
 		BatchSize: 50,
 	}
@@ -129,6 +131,7 @@ func (c *ServiceConfig) AddFlags(fs *pflag.FlagSet) {
 	fs.IntVar(&c.Search.MaxLimit, "search-max-limit", c.Search.MaxLimit, "Maximum search result limit")
 	fs.IntVar(&c.Search.FetchBatchSize, "search-fetch-batch-size", c.Search.FetchBatchSize, "Batch size for OpenSearch fetches")
 	fs.IntVar(&c.Search.MaxScannedHits, "search-max-scanned-hits", c.Search.MaxScannedHits, "Maximum raw hits scanned per request")
+	fs.Float64Var(&c.Search.SemanticMinScore, "search-semantic-min-score", c.Search.SemanticMinScore, "Minimum score threshold for semantic search results")
 }
 
 func localDevelopmentOrgFromEnv() string {
