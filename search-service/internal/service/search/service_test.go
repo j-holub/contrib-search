@@ -499,8 +499,8 @@ func TestSearchPageUsesOpenSearchTotalWithoutScanningEveryHit(t *testing.T) {
 func TestSearchCursorTakesPrecedenceOverPage(t *testing.T) {
 	searchAfter := []any{0.9, "previous"}
 	cursor, err := EncodeCursor(CursorState{
-		Org:         "acme",
-		QueryHash:   queryHash("foo"),
+		Org:       "acme",
+		QueryHash: queryHash("foo"),
 
 		FiltersHash: filtersHash(nil),
 		Limit:       2,
@@ -570,8 +570,8 @@ func TestSearchInvalidCursor(t *testing.T) {
 
 func TestSearchRejectsCursorFromDifferentFGARole(t *testing.T) {
 	cursor, err := EncodeCursor(CursorState{
-		Org:         "acme",
-		QueryHash:   queryHash("foo"),
+		Org:       "acme",
+		QueryHash: queryHash("foo"),
 
 		FiltersHash: cursorFiltersHash(nil, "owner"),
 		Limit:       20,
@@ -1057,8 +1057,8 @@ func TestSearchResponseStripsSemanticFields(t *testing.T) {
 func TestSearchFieldsCursorHashPreventsCrossFieldReuse(t *testing.T) {
 	// Build a cursor that was encoded with fields=["kind"]
 	cursor, err := EncodeCursor(CursorState{
-		Org:         "acme",
-		QueryHash:   queryHash("foo"),
+		Org:       "acme",
+		QueryHash: queryHash("foo"),
 
 		FiltersHash: cursorFiltersHash(nil, ""),
 		FieldsHash:  cursorFieldsHash([]string{"kind"}),

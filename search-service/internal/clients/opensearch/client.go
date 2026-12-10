@@ -30,10 +30,10 @@ import (
 	"strings"
 	"time"
 
-	"k8s.io/apimachinery/pkg/util/sets"
-
 	"go.platform-mesh.io/search-service/internal/service/search"
 	"go.platform-mesh.io/search-service/internal/stringset"
+
+	"k8s.io/apimachinery/pkg/util/sets"
 )
 
 // maxShardFailureReasons caps the failure messages from partial responses
