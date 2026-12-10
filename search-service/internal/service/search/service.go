@@ -116,11 +116,7 @@ func (s *Service) Search(ctx context.Context, req SearchRequest) (SearchResponse
 	if user == "" {
 		return SearchResponse{}, fmt.Errorf("%w: user is required", ErrInvalidRequest)
 	}
-	isAutoMode := strings.TrimSpace(req.Mode) == ""
-	mode, err := normalizeMode(req.Mode)
-	if err != nil {
-		return SearchResponse{}, err
-	}
+
 	resource := strings.TrimSpace(req.Resource)
 	filters := normalizeFilters(req.Filters)
 	fgaRole := strings.TrimSpace(req.FGARole)
@@ -133,10 +129,6 @@ func (s *Service) Search(ctx context.Context, req SearchRequest) (SearchResponse
 	}
 	if resource == "" && sortField != "" {
 		return SearchResponse{}, fmt.Errorf("%w: sort requires a resource", ErrInvalidRequest)
-	}
-
-	if mode == SearchModeSemantic && resource == "" {
-		return SearchResponse{}, fmt.Errorf("%w: semantic mode requires a resource", ErrInvalidRequest)
 	}
 
 	limit := req.Limit
@@ -180,8 +172,8 @@ func (s *Service) Search(ctx context.Context, req SearchRequest) (SearchResponse
 		if err != nil {
 			return SearchResponse{}, err
 		}
-		if err := ValidateCursor(decoded, org, qHash, mode, resource, fHash, fieldHash, sort, limit); err != nil {
-			log.Error().Err(err).Str("searchmode", mode).Str("cursor", req.Cursor).Msg("invalid cursor")
+		if err := ValidateCursor(decoded, org, qHash, resource, fHash, fieldHash, sort, limit); err != nil {
+			log.Error().Err(err).Str("cursor", req.Cursor).Msg("invalid cursor")
 			return SearchResponse{}, err
 		}
 		searchAfter = decoded.SearchAfter
@@ -199,7 +191,6 @@ func (s *Service) Search(ctx context.Context, req SearchRequest) (SearchResponse
 		}
 		log.Error().
 			Err(err).
-			Str("searchmode", mode).
 			Str("organization", org).
 			Str("queryHash", qHash).
 			Msg("failed to list accessible accounts with OpenFGA")
@@ -227,15 +218,12 @@ func (s *Service) Search(ctx context.Context, req SearchRequest) (SearchResponse
 	if resource != "" {
 		indexRef, err := s.resolver.ResolveIndex(ctx, org, resource)
 		if err != nil {
-			log.Error().Err(err).Str("searchmode", mode).Str("org", org).Str("resource", resource).Msg("failed to resolve search index")
+			log.Error().Err(err).Str("org", org).Str("resource", resource).Msg("failed to resolve search index")
 			return SearchResponse{}, backendErr(ErrSearchBackend, "resolve search index", err)
 		}
 
 		if err := validateFiltersAllowed(filters, indexRef.FilterableFields); err != nil {
 			return SearchResponse{}, err
-		}
-		if mode == SearchModeSemantic && len(indexRef.SemanticFields) == 0 {
-			return SearchResponse{}, fmt.Errorf("%w: resource %q has no semantic fields configured", ErrInvalidRequest, resource)
 		}
 		indexSortField, err = resolveSortField(sortField, resource, indexRef)
 		if err != nil {
@@ -245,21 +233,19 @@ func (s *Service) Search(ctx context.Context, req SearchRequest) (SearchResponse
 		indices = []string{indexRef.IndexName}
 		resourceByIndex = map[string]string{indexRef.IndexName: indexRef.Resource}
 		if len(req.Fields) > 0 {
-			exactFields, semanticFields, filterableSearchFields, err = dispatchFields(req.Fields, indexRef, req.Mode)
+			exactFields, semanticFields, filterableSearchFields, err = dispatchFields(req.Fields, indexRef)
 			if err != nil {
 				return SearchResponse{}, err
 			}
 		} else {
 			searchFields = stringset.DedupeSorted(indexRef.DefaultFields)
-			if mode == SearchModeSemantic || isAutoMode {
-				semanticFields = stringset.DedupeSorted(indexRef.SemanticFields)
-			}
+			semanticFields = stringset.DedupeSorted(indexRef.SemanticFields)
 		}
 		filterQuery = filters
 	} else {
 		indexRefs, err := s.resolver.ListIndices(ctx, org)
 		if err != nil {
-			log.Error().Err(err).Str("searchmode", mode).Str("org", org).Msg("failed to list search indices")
+			log.Error().Err(err).Str("org", org).Msg("failed to list search indices")
 			return SearchResponse{}, backendErr(ErrSearchBackend, "list search indices", err)
 		}
 
@@ -278,7 +264,6 @@ func (s *Service) Search(ctx context.Context, req SearchRequest) (SearchResponse
 	}
 
 	log.Debug().
-		Str("searchmode", mode).
 		Str("organization", org).
 		Str("queryHash", qHash).
 		Int("limit", limit).
@@ -298,7 +283,6 @@ outer:
 		page, err := s.searcher.Search(ctx, OpenSearchQuery{
 			Indices:                indices,
 			Query:                  query,
-			Mode:                   mode,
 			Fields:                 searchFields,
 			ExactFields:            exactFields,
 			SemanticFields:         semanticFields,
@@ -332,7 +316,6 @@ outer:
 		if err != nil {
 			log.Error().
 				Err(err).
-				Str("searchmode", mode).
 				Str("organization", org).
 				Str("queryHash", qHash).
 				Str("resource", resource).
@@ -353,7 +336,7 @@ outer:
 			nextSearchAfter = hit.Sort
 
 			if i >= len(authz.Allowed) || !authz.Allowed[i] {
-				log.Warn().Str("searchmode", mode).Str("organization", org).Str("queryHash", qHash).Str("resource", resource).Int("hitIndex", i).Msg("skipping unauthorized search hit")
+				log.Warn().Str("organization", org).Str("queryHash", qHash).Str("resource", resource).Int("hitIndex", i).Msg("skipping unauthorized search hit")
 				continue
 			}
 			authorizedHits++
@@ -386,7 +369,6 @@ outer:
 			Version:     cursorVersion,
 			Org:         org,
 			QueryHash:   qHash,
-			Mode:        mode,
 			Resource:    resource,
 			FiltersHash: fHash,
 			FieldsHash:  fieldHash,
@@ -735,7 +717,7 @@ func validateFiltersAllowed(filters map[string][]string, allowedFields []string)
 // and filterableSearchFields based on the index schema. rawMode="" triggers auto-dispatch
 // (all categories kept); "lexical" suppresses semanticFields; "semantic" suppresses
 // exactFields and filterableSearchFields.
-func dispatchFields(callerFields []string, indexRef SearchIndexRef, rawMode string) (exactFields, semanticFields, filterableSearchFields []string, err error) {
+func dispatchFields(callerFields []string, indexRef SearchIndexRef) (exactFields, semanticFields, filterableSearchFields []string, err error) {
 	deduped := stringset.DedupeSorted(callerFields)
 	if len(deduped) == 0 {
 		return nil, nil, nil, fmt.Errorf("%w: fields must not be empty", ErrInvalidRequest)
@@ -760,26 +742,6 @@ func dispatchFields(callerFields []string, indexRef SearchIndexRef, rawMode stri
 		}
 		if isFilterable && !isDefault && !isSemantic {
 			filterableSearchFields = append(filterableSearchFields, f)
-		}
-	}
-
-	switch strings.ToLower(strings.TrimSpace(rawMode)) {
-	case SearchModeLexical:
-		semanticFields = nil
-		if len(exactFields) == 0 && len(filterableSearchFields) == 0 {
-			return nil, nil, nil, fmt.Errorf(
-				"%w: none of the specified fields are lexical fields for resource %q",
-				ErrInvalidRequest, indexRef.Resource,
-			)
-		}
-	case SearchModeSemantic:
-		exactFields = nil
-		filterableSearchFields = nil
-		if len(semanticFields) == 0 {
-			return nil, nil, nil, fmt.Errorf(
-				"%w: none of the specified fields are semantic fields for resource %q",
-				ErrInvalidRequest, indexRef.Resource,
-			)
 		}
 	}
 

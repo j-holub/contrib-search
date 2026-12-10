@@ -499,9 +499,9 @@ func TestSearchPageUsesOpenSearchTotalWithoutScanningEveryHit(t *testing.T) {
 func TestSearchCursorTakesPrecedenceOverPage(t *testing.T) {
 	searchAfter := []any{0.9, "previous"}
 	cursor, err := EncodeCursor(CursorState{
-		Org:         "acme",
-		QueryHash:   queryHash("foo"),
-		Mode:        SearchModeLexical,
+		Org:       "acme",
+		QueryHash: queryHash("foo"),
+
 		FiltersHash: filtersHash(nil),
 		Limit:       2,
 		SearchAfter: searchAfter,
@@ -570,9 +570,9 @@ func TestSearchInvalidCursor(t *testing.T) {
 
 func TestSearchRejectsCursorFromDifferentFGARole(t *testing.T) {
 	cursor, err := EncodeCursor(CursorState{
-		Org:         "acme",
-		QueryHash:   queryHash("foo"),
-		Mode:        SearchModeLexical,
+		Org:       "acme",
+		QueryHash: queryHash("foo"),
+
 		FiltersHash: cursorFiltersHash(nil, "owner"),
 		Limit:       20,
 		SearchAfter: []any{1.0, "x"},
@@ -661,7 +661,6 @@ func TestSearchSemanticModeUsesSemanticFields(t *testing.T) {
 		Organization: "acme",
 		User:         "alice@example.com",
 		Query:        "foo",
-		Mode:         SearchModeSemantic,
 		Resource:     "components",
 	})
 	if err != nil {
@@ -673,31 +672,33 @@ func TestSearchSemanticModeUsesSemanticFields(t *testing.T) {
 	if len(searcher.reqs) != 1 {
 		t.Fatalf("expected 1 OpenSearch request, got %d", len(searcher.reqs))
 	}
-	if searcher.reqs[0].Mode != SearchModeSemantic {
-		t.Fatalf("expected semantic mode, got %q", searcher.reqs[0].Mode)
+	if len(searcher.reqs[0].SemanticFields) == 0 {
+		t.Fatal("expected semantic fields to be set on the query")
 	}
 	if len(searcher.reqs[0].SemanticFields) != 2 {
 		t.Fatalf("expected semantic fields to be forwarded, got %+v", searcher.reqs[0].SemanticFields)
 	}
 }
 
-func TestSearchSemanticModeRequiresResource(t *testing.T) {
+func TestSearchNoResourceReturnsIndexUnavailable(t *testing.T) {
 	svc := NewService(fakeResolver{}, &fakeSearcher{}, &fakeAuthorizer{}, nil, ServiceConfig{})
 	_, err := svc.Search(context.Background(), SearchRequest{
 		Organization: "acme",
 		User:         "alice@example.com",
 		Query:        "foo",
-		Mode:         SearchModeSemantic,
 	})
-	if !errors.Is(err, ErrInvalidRequest) {
-		t.Fatalf("expected ErrInvalidRequest, got %v", err)
+	if !errors.Is(err, ErrIndexUnavailable) {
+		t.Fatalf("expected ErrIndexUnavailable, got %v", err)
 	}
 }
 
-func TestSearchSemanticModeRequiresConfiguredFields(t *testing.T) {
+func TestSearchNoConfiguredFieldsProducesEmptySemanticFields(t *testing.T) {
+	searcher := &fakeSearcher{pages: []OpenSearchPage{
+		{Hits: []OpenSearchHit{}},
+	}}
 	svc := NewService(
 		fakeResolver{index: SearchIndexRef{IndexName: "idx-acme", Resource: "components"}},
-		&fakeSearcher{},
+		searcher,
 		&fakeAuthorizer{},
 		nil,
 		ServiceConfig{},
@@ -707,11 +708,16 @@ func TestSearchSemanticModeRequiresConfiguredFields(t *testing.T) {
 		Organization: "acme",
 		User:         "alice@example.com",
 		Query:        "foo",
-		Mode:         SearchModeSemantic,
 		Resource:     "components",
 	})
-	if !errors.Is(err, ErrInvalidRequest) {
-		t.Fatalf("expected ErrInvalidRequest, got %v", err)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if len(searcher.reqs) != 1 {
+		t.Fatalf("expected 1 request, got %d", len(searcher.reqs))
+	}
+	if len(searcher.reqs[0].SemanticFields) != 0 {
+		t.Fatalf("expected no semantic fields, got %v", searcher.reqs[0].SemanticFields)
 	}
 }
 
@@ -982,8 +988,8 @@ func TestSearchHybridSemanticIncludedWhenFieldsOverlapSemanticFields(t *testing.
 	if len(req.ExactFields) != 2 {
 		t.Fatalf("expected ExactFields=[description kind], got %v", req.ExactFields)
 	}
-	if req.Mode != SearchModeLexical {
-		t.Fatalf("expected mode lexical, got %q", req.Mode)
+	if len(req.SemanticFields) == 0 {
+		t.Fatal("expected semantic fields to be populated for hybrid query")
 	}
 }
 
@@ -1051,9 +1057,9 @@ func TestSearchResponseStripsSemanticFields(t *testing.T) {
 func TestSearchFieldsCursorHashPreventsCrossFieldReuse(t *testing.T) {
 	// Build a cursor that was encoded with fields=["kind"]
 	cursor, err := EncodeCursor(CursorState{
-		Org:         "acme",
-		QueryHash:   queryHash("foo"),
-		Mode:        SearchModeLexical,
+		Org:       "acme",
+		QueryHash: queryHash("foo"),
+
 		FiltersHash: cursorFiltersHash(nil, ""),
 		FieldsHash:  cursorFieldsHash([]string{"kind"}),
 		Limit:       20,
@@ -1177,7 +1183,7 @@ func makeTestIndexRef() SearchIndexRef {
 }
 
 func TestDispatchFieldsDefaultOnlyField(t *testing.T) {
-	exact, semantic, filterable, err := dispatchFields([]string{"kind"}, makeTestIndexRef(), "")
+	exact, semantic, filterable, err := dispatchFields([]string{"kind"}, makeTestIndexRef())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1193,7 +1199,7 @@ func TestDispatchFieldsDefaultOnlyField(t *testing.T) {
 }
 
 func TestDispatchFieldsSemanticOnlyField(t *testing.T) {
-	exact, semantic, filterable, err := dispatchFields([]string{"summary"}, makeTestIndexRef(), "")
+	exact, semantic, filterable, err := dispatchFields([]string{"summary"}, makeTestIndexRef())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1208,8 +1214,8 @@ func TestDispatchFieldsSemanticOnlyField(t *testing.T) {
 	}
 }
 
-func TestDispatchFieldsBothCategoriesDefaultMode(t *testing.T) {
-	exact, semantic, filterable, err := dispatchFields([]string{"description"}, makeTestIndexRef(), "")
+func TestDispatchFieldsBothCategories(t *testing.T) {
+	exact, semantic, filterable, err := dispatchFields([]string{"description"}, makeTestIndexRef())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1224,54 +1230,34 @@ func TestDispatchFieldsBothCategoriesDefaultMode(t *testing.T) {
 	}
 }
 
-func TestDispatchFieldsLexicalModeClearsSemanticFields(t *testing.T) {
-	exact, semantic, _, err := dispatchFields([]string{"kind", "description"}, makeTestIndexRef(), "lexical")
+func TestDispatchFieldsMixedCategories(t *testing.T) {
+	exact, semantic, _, err := dispatchFields([]string{"kind", "description"}, makeTestIndexRef())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
-	}
-	if len(semantic) != 0 {
-		t.Fatalf("semanticFields = %v, want [] for lexical mode", semantic)
 	}
 	if len(exact) != 2 {
 		t.Fatalf("exactFields = %v, want [description kind]", exact)
-	}
-}
-
-func TestDispatchFieldsLexicalModeErrorsWhenAllFieldsSemanticOnly(t *testing.T) {
-	_, _, _, err := dispatchFields([]string{"summary"}, makeTestIndexRef(), "lexical")
-	if !errors.Is(err, ErrInvalidRequest) {
-		t.Fatalf("expected ErrInvalidRequest, got %v", err)
-	}
-}
-
-func TestDispatchFieldsSemanticModeKeepsOnlySemanticFields(t *testing.T) {
-	exact, semantic, filterable, err := dispatchFields([]string{"kind", "description"}, makeTestIndexRef(), "semantic")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if len(exact) != 0 {
-		t.Fatalf("exactFields = %v, want []", exact)
-	}
-	if len(filterable) != 0 {
-		t.Fatalf("filterableSearchFields = %v, want []", filterable)
 	}
 	if len(semantic) != 1 || semantic[0] != "description" {
 		t.Fatalf("semanticFields = %v, want [description]", semantic)
 	}
 }
 
-func TestDispatchFieldsSemanticModeErrorsWhenNoSemanticField(t *testing.T) {
-	_, _, _, err := dispatchFields([]string{"kind", "name"}, makeTestIndexRef(), "semantic")
-	if !errors.Is(err, ErrInvalidRequest) {
-		t.Fatalf("expected ErrInvalidRequest, got %v", err)
+func TestDispatchFieldsNonSemanticFieldsOnly(t *testing.T) {
+	exact, semantic, _, err := dispatchFields([]string{"kind", "name"}, makeTestIndexRef())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
 	}
-	if !strings.Contains(err.Error(), "semantic") {
-		t.Fatalf("error should mention semantic: %v", err)
+	if len(exact) != 2 {
+		t.Fatalf("exactFields = %v, want [kind name]", exact)
+	}
+	if len(semantic) != 0 {
+		t.Fatalf("semanticFields = %v, want []", semantic)
 	}
 }
 
 func TestDispatchFieldsRejectsUnknownField(t *testing.T) {
-	_, _, _, err := dispatchFields([]string{"nonexistent"}, makeTestIndexRef(), "")
+	_, _, _, err := dispatchFields([]string{"nonexistent"}, makeTestIndexRef())
 	if !errors.Is(err, ErrInvalidRequest) {
 		t.Fatalf("expected ErrInvalidRequest, got %v", err)
 	}
@@ -1281,14 +1267,14 @@ func TestDispatchFieldsRejectsUnknownField(t *testing.T) {
 }
 
 func TestDispatchFieldsRejectsWhitespaceOnlyFields(t *testing.T) {
-	_, _, _, err := dispatchFields([]string{"  ", "\t"}, makeTestIndexRef(), "")
+	_, _, _, err := dispatchFields([]string{"  ", "\t"}, makeTestIndexRef())
 	if !errors.Is(err, ErrInvalidRequest) {
 		t.Fatalf("expected ErrInvalidRequest, got %v", err)
 	}
 }
 
 func TestDispatchFieldsDedupesInputFields(t *testing.T) {
-	exact, _, _, err := dispatchFields([]string{"kind", "kind", "name"}, makeTestIndexRef(), "")
+	exact, _, _, err := dispatchFields([]string{"kind", "kind", "name"}, makeTestIndexRef())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1315,16 +1301,12 @@ func TestSearchLexicalModeExplicitDoesNotBuildHybridQuery(t *testing.T) {
 	_, err := svc.Search(context.Background(), SearchRequest{
 		Organization: "acme", User: "alice@example.com", Query: "foo",
 		Resource: "accounts",
-		Mode:     "lexical",
 		Fields:   []string{"kind", "description"},
 	})
 	if err != nil {
 		t.Fatalf("Search returned error: %v", err)
 	}
 	req := searcher.reqs[0]
-	if len(req.SemanticFields) != 0 {
-		t.Fatalf("expected SemanticFields empty for explicit lexical mode, got %v", req.SemanticFields)
-	}
 	if len(req.ExactFields) != 2 {
 		t.Fatalf("expected ExactFields=[description kind], got %v", req.ExactFields)
 	}
@@ -1375,14 +1357,17 @@ func TestSearchRejectsWhitespaceOnlyFields(t *testing.T) {
 	}
 }
 
-func TestSearchSemanticModeWithNonSemanticFieldsErrors(t *testing.T) {
+func TestSearchSemanticModeWithNonSemanticFieldsDispatches(t *testing.T) {
+	searcher := &fakeSearcher{pages: []OpenSearchPage{
+		{Hits: []OpenSearchHit{{ID: "1", Sort: []any{1.0, "1"}, Source: map[string]any{"id": "1"}}}},
+	}}
 	svc := NewService(
 		fakeResolver{index: SearchIndexRef{
 			IndexName:      "idx",
 			DefaultFields:  []string{"kind", "name"},
 			SemanticFields: []string{"description"},
 		}},
-		&fakeSearcher{},
+		searcher,
 		&fakeAuthorizer{},
 		nil,
 		ServiceConfig{},
@@ -1390,14 +1375,14 @@ func TestSearchSemanticModeWithNonSemanticFieldsErrors(t *testing.T) {
 	_, err := svc.Search(context.Background(), SearchRequest{
 		Organization: "acme", User: "alice@example.com", Query: "foo",
 		Resource: "accounts",
-		Mode:     "semantic",
 		Fields:   []string{"kind", "name"},
 	})
-	if !errors.Is(err, ErrInvalidRequest) {
-		t.Fatalf("expected ErrInvalidRequest, got %v", err)
+	if err != nil {
+		t.Fatalf("Search returned error: %v", err)
 	}
-	if !strings.Contains(err.Error(), "semantic") {
-		t.Fatalf("error should mention semantic: %v", err)
+	req := searcher.reqs[0]
+	if len(req.ExactFields) != 2 {
+		t.Fatalf("expected ExactFields=[kind name], got %v", req.ExactFields)
 	}
 }
 
@@ -1477,7 +1462,7 @@ func TestDispatchFieldsFilterableOnlyFieldRoutedToFilterableSearchFields(t *test
 		DefaultFields:    []string{"kind", "name"},
 		FilterableFields: []string{"status"},
 	}
-	exact, semantic, filterable, err := dispatchFields([]string{"status"}, indexRef, "")
+	exact, semantic, filterable, err := dispatchFields([]string{"status"}, indexRef)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1499,7 +1484,7 @@ func TestDispatchFieldsFilterableFieldAlsoInDefaultGoesToExact(t *testing.T) {
 		DefaultFields:    []string{"status"},
 		FilterableFields: []string{"status"},
 	}
-	exact, _, filterable, err := dispatchFields([]string{"status"}, indexRef, "")
+	exact, _, filterable, err := dispatchFields([]string{"status"}, indexRef)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1566,14 +1551,9 @@ func TestSearchExplicitLexicalModeDoesNotAutoHybrid(t *testing.T) {
 	_, err := svc.Search(context.Background(), SearchRequest{
 		Organization: "acme", User: "alice@example.com", Query: "foo",
 		Resource: "accounts",
-		Mode:     "lexical",
 	})
 	if err != nil {
 		t.Fatalf("Search returned error: %v", err)
-	}
-	req := searcher.reqs[0]
-	if len(req.SemanticFields) != 0 {
-		t.Fatalf("expected no SemanticFields for explicit lexical mode, got %v", req.SemanticFields)
 	}
 }
 

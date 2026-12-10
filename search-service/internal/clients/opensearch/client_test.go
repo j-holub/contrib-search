@@ -171,8 +171,8 @@ func TestBuildQueryBodyWithoutQueryUsesMatchAll(t *testing.T) {
 
 func TestBuildQueryBodySemanticSingleField(t *testing.T) {
 	body, err := BuildQueryBody(search.OpenSearchQuery{
-		Query:          "hello",
-		Mode:           search.SearchModeSemantic,
+		Query: "hello",
+
 		SemanticFields: []string{"description"},
 		Size:           20,
 	})
@@ -186,7 +186,13 @@ func TestBuildQueryBodySemanticSingleField(t *testing.T) {
 	}
 
 	query := payload["query"].(map[string]any)
-	neural := query["neural"].(map[string]any)
+	boolQ := query["bool"].(map[string]any)
+	shouldClauses := boolQ["should"].([]any)
+	if len(shouldClauses) != 2 {
+		t.Fatalf("expected 2 should clauses (lexical + semantic), got %d", len(shouldClauses))
+	}
+	semanticClause := shouldClauses[1].(map[string]any)
+	neural := semanticClause["neural"].(map[string]any)
 	description := neural["semantic_fields.description"].(map[string]any)
 	if got := description["query_text"]; got != "hello" {
 		t.Fatalf("unexpected query_text: %v", got)
@@ -195,8 +201,8 @@ func TestBuildQueryBodySemanticSingleField(t *testing.T) {
 
 func TestBuildQueryBodySemanticMultipleFieldsWithFilters(t *testing.T) {
 	body, err := BuildQueryBody(search.OpenSearchQuery{
-		Query:          "hello",
-		Mode:           search.SearchModeSemantic,
+		Query: "hello",
+
 		SemanticFields: []string{"description", "spec.summary"},
 		Filters: map[string][]string{
 			"status": {"Ready"},
@@ -641,8 +647,9 @@ func TestBuildQueryBodyFieldsAndSemanticFieldsProduceHybrid(t *testing.T) {
 
 func TestBuildQueryBodySemanticMinScore(t *testing.T) {
 	body, err := BuildQueryBody(search.OpenSearchQuery{
-		Query:            "hello",
-		Mode:             search.SearchModeSemantic,
+		Query: "hello",
+
+		ExactFields:      []string{""},
 		SemanticFields:   []string{"description"},
 		SemanticMinScore: 1.5,
 		Size:             20,
@@ -675,8 +682,9 @@ func TestBuildQueryBodySemanticMinScore(t *testing.T) {
 
 func TestBuildQueryBodySemanticMultiFieldMinScore(t *testing.T) {
 	body, err := BuildQueryBody(search.OpenSearchQuery{
-		Query:            "hello",
-		Mode:             search.SearchModeSemantic,
+		Query: "hello",
+
+		ExactFields:      []string{""},
 		SemanticFields:   []string{"description", "title"},
 		SemanticMinScore: 0.7,
 		Size:             10,
@@ -774,8 +782,9 @@ func TestBuildQueryBodyLexicalNoMinScore(t *testing.T) {
 
 func TestBuildQueryBodySemanticZeroMinScoreNoWrap(t *testing.T) {
 	body, err := BuildQueryBody(search.OpenSearchQuery{
-		Query:            "hello",
-		Mode:             search.SearchModeSemantic,
+		Query: "hello",
+
+		ExactFields:      []string{""},
 		SemanticFields:   []string{"description"},
 		SemanticMinScore: 0,
 		Size:             10,

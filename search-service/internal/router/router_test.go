@@ -89,7 +89,6 @@ func TestCreateRouterSearchSuccess(t *testing.T) {
 		t.Fatalf("unexpected request context: %+v", svc.lastReq)
 	}
 	requestFieldsMatch := svc.lastReq.Query == "hello" &&
-		svc.lastReq.Mode == search.SearchModeSemantic &&
 		svc.lastReq.Limit == 15 &&
 		svc.lastReq.Page == 3 &&
 		svc.lastReq.Cursor == "abc" &&
