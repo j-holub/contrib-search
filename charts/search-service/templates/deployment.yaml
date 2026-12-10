@@ -45,6 +45,7 @@ spec:
           - --search-max-limit={{ .Values.search.maxLimit }}
           - --search-fetch-batch-size={{ .Values.search.fetchBatchSize }}
           - --search-max-scanned-hits={{ .Values.search.maxScannedHits }}
+          - --search-semantic-min-score={{ .Values.search.semanticMinScore }}
         ports:
           - name: http
             containerPort: {{ .Values.service.port }}

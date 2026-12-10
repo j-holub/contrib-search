@@ -65,6 +65,7 @@ service matches the snapshot:
                 - --search-max-limit=100
                 - --search-fetch-batch-size=100
                 - --search-max-scanned-hits=1000
+                - --search-semantic-min-score=1
               env:
                 - name: KCP_KUBECONFIG
                   value: /api-kubeconfig/kubeconfig

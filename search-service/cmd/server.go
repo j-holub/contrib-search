@@ -98,10 +98,11 @@ var serverCmd = &cobra.Command{
 			fgaclient.NewAuthorizer(fgaClient, *serviceCfg),
 			metrics,
 			searchservice.ServiceConfig{
-				DefaultLimit:   serviceCfg.Search.DefaultLimit,
-				MaxLimit:       serviceCfg.Search.MaxLimit,
-				FetchBatchSize: serviceCfg.Search.FetchBatchSize,
-				MaxScannedHits: serviceCfg.Search.MaxScannedHits,
+				DefaultLimit:     serviceCfg.Search.DefaultLimit,
+				MaxLimit:         serviceCfg.Search.MaxLimit,
+				FetchBatchSize:   serviceCfg.Search.FetchBatchSize,
+				MaxScannedHits:   serviceCfg.Search.MaxScannedHits,
+				SemanticMinScore: serviceCfg.Search.SemanticMinScore,
 			},
 		)
 
