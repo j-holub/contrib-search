@@ -22,12 +22,11 @@ type SearchRequest struct {
 	Organization string
 	User         string
 	Query        string
-	Mode         string
 	Resource     string
 	Filters      map[string][]string
 	FGARole      string
 	SortField    string
-	SortOrder    string
+	Ascending    *bool
 	Limit        int
 	Page         int
 	Cursor       string

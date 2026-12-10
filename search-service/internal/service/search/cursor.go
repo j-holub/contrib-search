@@ -78,15 +78,12 @@ func DecodeCursor(token string) (CursorState, error) {
 	return state, nil
 }
 
-func ValidateCursor(state CursorState, org, qHash, mode, resource, fHash, fieldsHash, sort string, limit int) error {
+func ValidateCursor(state CursorState, org, qHash, resource, fHash, fieldsHash, sort string, limit int) error {
 	if state.Org != org {
 		return fmt.Errorf("%w: org mismatch", ErrInvalidCursor)
 	}
 	if state.QueryHash != qHash {
 		return fmt.Errorf("%w: query mismatch", ErrInvalidCursor)
-	}
-	if state.Mode != mode {
-		return fmt.Errorf("%w: mode mismatch", ErrInvalidCursor)
 	}
 	if state.Resource != resource {
 		return fmt.Errorf("%w: resource mismatch", ErrInvalidCursor)

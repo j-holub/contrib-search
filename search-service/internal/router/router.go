@@ -30,6 +30,7 @@ import (
 	"github.com/go-chi/cors"
 
 	"go.platform-mesh.io/golang-commons/logger"
+
 	appcontext "go.platform-mesh.io/search-service/internal/context"
 	"go.platform-mesh.io/search-service/internal/httperr"
 	"go.platform-mesh.io/search-service/internal/service/search"
@@ -106,7 +107,6 @@ func CreateRouter(svc SearchService, mws []func(http.Handler) http.Handler) *chi
 				Organization: rc.Organization,
 				User:         rc.User,
 				Query:        q,
-				Mode:         strings.TrimSpace(r.URL.Query().Get("mode")),
 				Resource:     res,
 				Filters:      filters,
 				FGARole:      fgaRole,

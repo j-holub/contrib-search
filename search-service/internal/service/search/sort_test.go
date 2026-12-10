@@ -189,7 +189,6 @@ func TestSearchRejectsCursorFromDifferentSort(t *testing.T) {
 	cursor, err := EncodeCursor(CursorState{
 		Org:         "acme",
 		QueryHash:   queryHash("*"),
-		Mode:        SearchModeLexical,
 		Resource:    "components",
 		Sort:        "kind:asc",
 		Limit:       20,

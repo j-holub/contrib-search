@@ -171,8 +171,8 @@ func TestBuildQueryBodyWithoutQueryUsesMatchAll(t *testing.T) {
 
 func TestBuildQueryBodySemanticSingleField(t *testing.T) {
 	body, err := BuildQueryBody(search.OpenSearchQuery{
-		Query:          "hello",
-		Mode:           search.SearchModeSemantic,
+		Query: "hello",
+
 		SemanticFields: []string{"description"},
 		Size:           20,
 	})
@@ -186,7 +186,13 @@ func TestBuildQueryBodySemanticSingleField(t *testing.T) {
 	}
 
 	query := payload["query"].(map[string]any)
-	neural := query["neural"].(map[string]any)
+	boolQ := query["bool"].(map[string]any)
+	shouldClauses := boolQ["should"].([]any)
+	if len(shouldClauses) != 2 {
+		t.Fatalf("expected 2 should clauses (lexical + semantic), got %d", len(shouldClauses))
+	}
+	semanticClause := shouldClauses[1].(map[string]any)
+	neural := semanticClause["neural"].(map[string]any)
 	description := neural["semantic_fields.description"].(map[string]any)
 	if got := description["query_text"]; got != "hello" {
 		t.Fatalf("unexpected query_text: %v", got)
@@ -195,8 +201,8 @@ func TestBuildQueryBodySemanticSingleField(t *testing.T) {
 
 func TestBuildQueryBodySemanticMultipleFieldsWithFilters(t *testing.T) {
 	body, err := BuildQueryBody(search.OpenSearchQuery{
-		Query:          "hello",
-		Mode:           search.SearchModeSemantic,
+		Query: "hello",
+
 		SemanticFields: []string{"description", "spec.summary"},
 		Filters: map[string][]string{
 			"status": {"Ready"},
@@ -636,5 +642,167 @@ func TestBuildQueryBodyFieldsAndSemanticFieldsProduceHybrid(t *testing.T) {
 	should, ok := boolQ["should"].([]any)
 	if !ok || len(should) != 2 {
 		t.Fatalf("expected 2 should clauses for hybrid, got %v", boolQ["should"])
+	}
+}
+
+func TestBuildQueryBodySemanticMinScore(t *testing.T) {
+	body, err := BuildQueryBody(search.OpenSearchQuery{
+		Query: "hello",
+
+		ExactFields:      []string{""},
+		SemanticFields:   []string{"description"},
+		SemanticMinScore: 1.5,
+		Size:             20,
+	})
+	if err != nil {
+		t.Fatalf("BuildQueryBody returned error: %v", err)
+	}
+
+	var payload map[string]any
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("invalid json: %v", err)
+	}
+
+	fs, ok := payload["query"].(map[string]any)["function_score"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected function_score wrapper for semantic query with min_score")
+	}
+	if fs["min_score"].(float64) != 1.5 {
+		t.Fatalf("min_score = %v, want 1.5", fs["min_score"])
+	}
+	inner, ok := fs["query"].(map[string]any)["neural"]
+	if !ok {
+		t.Fatalf("expected neural query inside function_score, got %v", fs["query"])
+	}
+	neuralField := inner.(map[string]any)
+	if _, ok := neuralField["semantic_fields.description"]; !ok {
+		t.Fatalf("expected semantic_fields.description in neural clause, got %v", neuralField)
+	}
+}
+
+func TestBuildQueryBodySemanticMultiFieldMinScore(t *testing.T) {
+	body, err := BuildQueryBody(search.OpenSearchQuery{
+		Query: "hello",
+
+		ExactFields:      []string{""},
+		SemanticFields:   []string{"description", "title"},
+		SemanticMinScore: 0.7,
+		Size:             10,
+	})
+	if err != nil {
+		t.Fatalf("BuildQueryBody returned error: %v", err)
+	}
+
+	var payload map[string]any
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("invalid json: %v", err)
+	}
+
+	boolQ, ok := payload["query"].(map[string]any)["bool"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected bool query for multi-field semantic, got %v", payload["query"])
+	}
+	should := boolQ["should"].([]any)
+	if len(should) != 2 {
+		t.Fatalf("expected 2 should clauses, got %d", len(should))
+	}
+	for i, clause := range should {
+		fs, ok := clause.(map[string]any)["function_score"].(map[string]any)
+		if !ok {
+			t.Fatalf("should[%d]: expected function_score wrapper", i)
+		}
+		if fs["min_score"].(float64) != 0.7 {
+			t.Fatalf("should[%d]: min_score = %v, want 0.7", i, fs["min_score"])
+		}
+		if _, ok := fs["query"].(map[string]any)["neural"]; !ok {
+			t.Fatalf("should[%d]: expected neural inside function_score", i)
+		}
+	}
+}
+
+func TestBuildQueryBodyHybridMinScore(t *testing.T) {
+	body, err := BuildQueryBody(search.OpenSearchQuery{
+		Query:            "hello",
+		Fields:           []string{"name"},
+		SemanticFields:   []string{"description"},
+		SemanticMinScore: 2.0,
+		Size:             10,
+	})
+	if err != nil {
+		t.Fatalf("BuildQueryBody returned error: %v", err)
+	}
+
+	var payload map[string]any
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("invalid json: %v", err)
+	}
+
+	boolQ := payload["query"].(map[string]any)["bool"].(map[string]any)
+	should := boolQ["should"].([]any)
+	if len(should) != 2 {
+		t.Fatalf("expected 2 should clauses (lexical + semantic), got %d", len(should))
+	}
+	// First clause is lexical (simple_query_string), second is semantic (function_score)
+	if _, ok := should[0].(map[string]any)["simple_query_string"]; !ok {
+		t.Fatalf("first should clause should be lexical")
+	}
+	fs, ok := should[1].(map[string]any)["function_score"].(map[string]any)
+	if !ok {
+		t.Fatalf("second should clause should be function_score wrapped semantic")
+	}
+	if fs["min_score"].(float64) != 2.0 {
+		t.Fatalf("min_score = %v, want 2.0", fs["min_score"])
+	}
+}
+
+func TestBuildQueryBodyLexicalNoMinScore(t *testing.T) {
+	body, err := BuildQueryBody(search.OpenSearchQuery{
+		Query:            "hello",
+		Fields:           []string{"name"},
+		SemanticMinScore: 1.0,
+		Size:             10,
+	})
+	if err != nil {
+		t.Fatalf("BuildQueryBody returned error: %v", err)
+	}
+
+	var payload map[string]any
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("invalid json: %v", err)
+	}
+
+	q := payload["query"].(map[string]any)
+	if _, ok := q["function_score"]; ok {
+		t.Fatalf("function_score must not be present for pure lexical queries")
+	}
+	if _, ok := q["simple_query_string"]; !ok {
+		t.Fatalf("expected simple_query_string for lexical query")
+	}
+}
+
+func TestBuildQueryBodySemanticZeroMinScoreNoWrap(t *testing.T) {
+	body, err := BuildQueryBody(search.OpenSearchQuery{
+		Query: "hello",
+
+		ExactFields:      []string{""},
+		SemanticFields:   []string{"description"},
+		SemanticMinScore: 0,
+		Size:             10,
+	})
+	if err != nil {
+		t.Fatalf("BuildQueryBody returned error: %v", err)
+	}
+
+	var payload map[string]any
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("invalid json: %v", err)
+	}
+
+	q := payload["query"].(map[string]any)
+	if _, ok := q["function_score"]; ok {
+		t.Fatalf("function_score must not wrap neural query when SemanticMinScore is 0")
+	}
+	if _, ok := q["neural"]; !ok {
+		t.Fatalf("expected bare neural query when SemanticMinScore is 0")
 	}
 }

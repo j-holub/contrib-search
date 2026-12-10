@@ -30,10 +30,10 @@ import (
 	"strings"
 	"time"
 
+	"k8s.io/apimachinery/pkg/util/sets"
+
 	"go.platform-mesh.io/search-service/internal/service/search"
 	"go.platform-mesh.io/search-service/internal/stringset"
-
-	"k8s.io/apimachinery/pkg/util/sets"
 )
 
 // maxShardFailureReasons caps the failure messages from partial responses
@@ -84,10 +84,6 @@ func NewClient(cfg Config) (*Client, error) {
 
 func BuildQueryBody(req search.OpenSearchQuery) ([]byte, error) {
 	query := strings.TrimSpace(req.Query)
-	mode, err := searchMode(req.Mode)
-	if err != nil {
-		return nil, err
-	}
 	var lexicalFields []string
 	if len(req.ExactFields) > 0 || len(req.FilterableSearchFields) > 0 {
 		parts := make([]string, 0, len(req.ExactFields)+len(req.FilterableSearchFields))
@@ -105,11 +101,6 @@ func BuildQueryBody(req search.OpenSearchQuery) ([]byte, error) {
 	if query == "" {
 		queryClause = map[string]any{
 			"match_all": map[string]any{},
-		}
-	} else if mode == search.SearchModeSemantic {
-		queryClause, err = buildSemanticQueryClause(query, semanticFields)
-		if err != nil {
-			return nil, fmt.Errorf("build semantic query clause: %w", err)
 		}
 	} else if len(semanticFields) > 0 {
 		semanticClause, err := buildSemanticQueryClause(query, semanticFields)
@@ -264,15 +255,15 @@ func buildSemanticQueryClause(query string, semanticFields []string) (map[string
 	}, nil
 }
 
-func searchMode(raw string) (string, error) {
-	mode := strings.ToLower(strings.TrimSpace(raw))
-	switch mode {
-	case "", search.SearchModeLexical:
-		return search.SearchModeLexical, nil
-	case search.SearchModeSemantic:
-		return search.SearchModeSemantic, nil
-	default:
-		return "", fmt.Errorf("unsupported search mode %q", raw)
+func wrapWithMinScore(neuralClause map[string]any, minScore float64) map[string]any {
+	if minScore <= 0 {
+		return neuralClause
+	}
+	return map[string]any{
+		"function_score": map[string]any{
+			"query":     neuralClause,
+			"min_score": minScore,
+		},
 	}
 }
 
