@@ -48,10 +48,11 @@ func logPartialPage(log *logger.Logger, page OpenSearchPage, op string) {
 }
 
 type ServiceConfig struct {
-	DefaultLimit   int
-	MaxLimit       int
-	FetchBatchSize int
-	MaxScannedHits int
+	DefaultLimit     int
+	MaxLimit         int
+	FetchBatchSize   int
+	MaxScannedHits   int
+	SemanticMinScore float64
 }
 
 type Service struct {
@@ -126,7 +127,7 @@ func (s *Service) Search(ctx context.Context, req SearchRequest) (SearchResponse
 	if resource == "" && len(filters) > 0 {
 		return SearchResponse{}, fmt.Errorf("%w: filters require a resource", ErrInvalidRequest)
 	}
-	sortField, sortOrder, err := normalizeSort(req.SortField, req.SortOrder)
+	sortField, sortOrder, err := normalizeSort(req.SortField, req.Ascending)
 	if err != nil {
 		return SearchResponse{}, err
 	}
@@ -308,6 +309,7 @@ outer:
 			SearchAfter:            searchAfter,
 			SortField:              indexSortField,
 			SortOrder:              sortOrder,
+			SemanticMinScore:       s.cfg.SemanticMinScore,
 		})
 		s.metrics.AddOpenSearchCalls(1)
 		if err != nil {

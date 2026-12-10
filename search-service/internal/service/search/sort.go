@@ -31,25 +31,20 @@ const (
 )
 
 // normalizeSort validates the requested sort. An empty field keeps the default
-// relevance ordering; an order without a field is rejected rather than ignored.
-func normalizeSort(rawField, rawOrder string) (string, string, error) {
+// relevance ordering; ascending without a field is rejected rather than ignored.
+func normalizeSort(rawField string, ascending *bool) (string, string, error) {
 	field := strings.TrimSpace(rawField)
-	order := strings.ToLower(strings.TrimSpace(rawOrder))
 	if field == "" {
-		if order != "" {
-			return "", "", fmt.Errorf("%w: order requires a sort field", ErrInvalidRequest)
+		if ascending != nil {
+			return "", "", fmt.Errorf("%w: ascending requires a sort field", ErrInvalidRequest)
 		}
 		return "", "", nil
 	}
 
-	switch order {
-	case "", SortOrderAsc:
+	if ascending == nil || *ascending {
 		return field, SortOrderAsc, nil
-	case SortOrderDesc:
-		return field, SortOrderDesc, nil
-	default:
-		return "", "", fmt.Errorf("%w: unsupported sort order %q", ErrInvalidRequest, rawOrder)
 	}
+	return field, SortOrderDesc, nil
 }
 
 // cursorSort is the sort a cursor was issued for; empty means relevance.

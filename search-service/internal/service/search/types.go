@@ -27,7 +27,7 @@ type SearchRequest struct {
 	Filters      map[string][]string
 	FGARole      string
 	SortField    string
-	SortOrder    string
+	Ascending    *bool
 	Limit        int
 	Page         int
 	Cursor       string
@@ -142,8 +142,9 @@ type OpenSearchQuery struct {
 	SearchAfter            []any
 	AggregationField       string
 	// SortField is a resolved OpenSearch field path; empty sorts by relevance.
-	SortField string
-	SortOrder string
+	SortField        string
+	SortOrder        string
+	SemanticMinScore float64
 }
 
 type AuthorizationRequest struct {

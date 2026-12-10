@@ -59,3 +59,22 @@ func TestNewServiceConfigSearchIndexDefaults(t *testing.T) {
 		t.Errorf("SearchIndex.Resource = %q, want %q", cfg.SearchIndex.Resource, "searchindices")
 	}
 }
+
+func TestNewServiceConfigSemanticMinScoreDefault(t *testing.T) {
+	cfg := NewServiceConfig()
+	if cfg.Search.SemanticMinScore != 1.0 {
+		t.Errorf("Search.SemanticMinScore = %f, want 1.0", cfg.Search.SemanticMinScore)
+	}
+}
+
+func TestSemanticMinScoreFlagOverride(t *testing.T) {
+	cfg := NewServiceConfig()
+	flags := pflag.NewFlagSet("test", pflag.ContinueOnError)
+	cfg.AddFlags(flags)
+	if err := flags.Parse([]string{"--search-semantic-min-score=0.75"}); err != nil {
+		t.Fatalf("parse flag: %v", err)
+	}
+	if cfg.Search.SemanticMinScore != 0.75 {
+		t.Fatalf("expected 0.75, got %f", cfg.Search.SemanticMinScore)
+	}
+}

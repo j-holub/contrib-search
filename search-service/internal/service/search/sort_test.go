@@ -55,7 +55,7 @@ func TestSearchSortsByResolvedField(t *testing.T) {
 		User:         "alice@example.com",
 		Resource:     "components",
 		SortField:    " spec.displayName ",
-		SortOrder:    "DESC",
+		Ascending:    boolPtr(false),
 	})
 	if err != nil {
 		t.Fatalf("Search returned error: %v", err)
@@ -82,7 +82,7 @@ func TestSearchSortsByResolvedField(t *testing.T) {
 		User:         "alice@example.com",
 		Resource:     "components",
 		SortField:    "spec.displayName",
-		SortOrder:    "desc",
+		Ascending:    boolPtr(false),
 		Limit:        1,
 		Cursor:       *resp.NextCursor,
 	}); err != nil {
@@ -136,12 +136,8 @@ func TestSearchRejectsInvalidSort(t *testing.T) {
 			req:  SearchRequest{Resource: "components", SortField: "default_fields.spec.stars"},
 		},
 		{
-			name: "unsupported order",
-			req:  SearchRequest{Resource: "components", SortField: "kind", SortOrder: "up"},
-		},
-		{
-			name: "order without field",
-			req:  SearchRequest{Resource: "components", SortOrder: "desc"},
+			name: "ascending without field",
+			req:  SearchRequest{Resource: "components", Ascending: boolPtr(false)},
 		},
 		{
 			name: "across all resources",
@@ -200,7 +196,7 @@ func TestSearchRejectsCursorFromDifferentSort(t *testing.T) {
 	}
 
 	for _, req := range []SearchRequest{
-		{SortField: "kind", SortOrder: "desc"},
+		{SortField: "kind", Ascending: boolPtr(false)},
 		{SortField: "spec.stars"},
 		{},
 	} {
@@ -211,7 +207,9 @@ func TestSearchRejectsCursorFromDifferentSort(t *testing.T) {
 		req.Cursor = cursor
 
 		if _, err := sortTestService(&fakeSearcher{}).Search(context.Background(), req); !errors.Is(err, ErrInvalidCursor) {
-			t.Fatalf("sort %q/%q: expected ErrInvalidCursor, got %v", req.SortField, req.SortOrder, err)
+			t.Fatalf("sort %q/ascending=%v: expected ErrInvalidCursor, got %v", req.SortField, req.Ascending, err)
 		}
 	}
 }
+
+func boolPtr(b bool) *bool { return &b }

@@ -62,6 +62,7 @@ search:
   maxLimit: 100
   fetchBatchSize: 100
   maxScannedHits: 1000
+  semanticMinScore: 1.0
   baseDomain: "portal.localhost"
 
 # -- Enable hostAliases for in-cluster DNS resolution (needed for kind/local setups)

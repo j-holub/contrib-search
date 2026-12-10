@@ -111,7 +111,7 @@ func CreateRouter(svc SearchService, mws []func(http.Handler) http.Handler) *chi
 				Filters:      filters,
 				FGARole:      fgaRole,
 				SortField:    strings.TrimSpace(r.URL.Query().Get("sort")),
-				SortOrder:    strings.TrimSpace(r.URL.Query().Get("order")),
+				Ascending:    parseAscending(r.URL.Query().Get("ascending")),
 				Limit:        limit,
 				Page:         page,
 				Cursor:       strings.TrimSpace(r.URL.Query().Get("cursor")),
@@ -368,4 +368,13 @@ func reason(err error) string {
 	}
 
 	return err.Error()
+}
+
+func parseAscending(raw string) *bool {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	v := strings.EqualFold(raw, "true")
+	return &v
 }

@@ -107,12 +107,12 @@ func BuildQueryBody(req search.OpenSearchQuery) ([]byte, error) {
 			"match_all": map[string]any{},
 		}
 	} else if mode == search.SearchModeSemantic {
-		queryClause, err = buildSemanticQueryClause(query, semanticFields)
+		queryClause, err = buildSemanticQueryClause(query, semanticFields, req.SemanticMinScore)
 		if err != nil {
 			return nil, fmt.Errorf("build semantic query clause: %w", err)
 		}
 	} else if len(semanticFields) > 0 {
-		semanticClause, err := buildSemanticQueryClause(query, semanticFields)
+		semanticClause, err := buildSemanticQueryClause(query, semanticFields, req.SemanticMinScore)
 		if err != nil {
 			return nil, fmt.Errorf("build semantic query clause for hybrid mode: %w", err)
 		}
@@ -166,7 +166,7 @@ func BuildQueryBody(req search.OpenSearchQuery) ([]byte, error) {
 		"query":            queryClause,
 		"track_total_hits": true,
 		"sort":             sortClause(req.SortField, req.SortOrder),
-		"_source":          map[string]any{"excludes": []string{"semantic_fields"}},
+		"_source":          map[string]any{"excludes": []string{"semantic_fields.*._semantic_info.embedding", "semantic_fields.*_semantic_info"}},
 	}
 
 	if len(req.SearchAfter) > 0 {
@@ -231,29 +231,31 @@ func buildLexicalQueryClause(query string, fields []string) map[string]any {
 	return map[string]any{"simple_query_string": simple}
 }
 
-func buildSemanticQueryClause(query string, semanticFields []string) (map[string]any, error) {
+func buildSemanticQueryClause(query string, semanticFields []string, minScore float64) (map[string]any, error) {
 	if len(semanticFields) == 0 {
 		return nil, fmt.Errorf("semantic mode requires at least one semantic field")
 	}
 	if len(semanticFields) == 1 {
-		return map[string]any{
+		neuralClause := map[string]any{
 			"neural": map[string]any{
 				semanticFields[0]: map[string]any{
 					"query_text": query,
 				},
 			},
-		}, nil
+		}
+		return wrapWithMinScore(neuralClause, minScore), nil
 	}
 
 	shouldClauses := make([]any, 0, len(semanticFields))
 	for _, field := range semanticFields {
-		shouldClauses = append(shouldClauses, map[string]any{
+		neuralClause := map[string]any{
 			"neural": map[string]any{
 				field: map[string]any{
 					"query_text": query,
 				},
 			},
-		})
+		}
+		shouldClauses = append(shouldClauses, wrapWithMinScore(neuralClause, minScore))
 	}
 
 	return map[string]any{
@@ -262,6 +264,18 @@ func buildSemanticQueryClause(query string, semanticFields []string) (map[string
 			"minimum_should_match": 1,
 		},
 	}, nil
+}
+
+func wrapWithMinScore(neuralClause map[string]any, minScore float64) map[string]any {
+	if minScore <= 0 {
+		return neuralClause
+	}
+	return map[string]any{
+		"function_score": map[string]any{
+			"query":     neuralClause,
+			"min_score": minScore,
+		},
+	}
 }
 
 func searchMode(raw string) (string, error) {
