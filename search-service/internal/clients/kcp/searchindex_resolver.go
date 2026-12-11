@@ -24,18 +24,19 @@ import (
 	"slices"
 	"strings"
 
-	"go.platform-mesh.io/golang-commons/logger"
-	pmsearchv1alpha1 "go.platform-mesh.io/search-operator/api/v1alpha1"
-	"go.platform-mesh.io/search-service/internal/config"
-	"go.platform-mesh.io/search-service/internal/service/search"
-	"go.platform-mesh.io/search-service/internal/stringset"
-
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/rest"
+
+	"go.platform-mesh.io/golang-commons/logger"
+	pmsearchv1alpha1 "go.platform-mesh.io/search-operator/api/v1alpha1"
+
+	"go.platform-mesh.io/search-service/internal/config"
+	"go.platform-mesh.io/search-service/internal/service/search"
+	"go.platform-mesh.io/search-service/internal/stringset"
 )
 
 type SearchIndexResolver struct {
@@ -88,25 +89,30 @@ func NewSearchIndexResolver(restCfg *rest.Config, cfg config.SearchIndexConfig, 
 	}, nil
 }
 
-func (s *SearchIndexResolver) ResolveIndex(ctx context.Context, org, resource string) (search.SearchIndexRef, error) {
+func (s *SearchIndexResolver) ResolveIndex(ctx context.Context, org, resource string) ([]search.SearchIndexRef, error) {
 	resource = strings.TrimSpace(resource)
 	if resource == "" {
-		return search.SearchIndexRef{}, fmt.Errorf("resource is required")
+		return []search.SearchIndexRef{}, fmt.Errorf("resource is required")
 	}
 
 	indices, err := s.ListIndices(ctx, org)
 	if err != nil {
-		return search.SearchIndexRef{}, err
+		return []search.SearchIndexRef{}, err
 	}
 
 	normalized := normalizeName(resource)
+	matchingIndexes := []search.SearchIndexRef{}
 	for _, index := range indices {
 		if normalizeName(index.Resource) == normalized {
-			return index, nil
+			matchingIndexes = append(matchingIndexes, index)
 		}
 	}
 
-	return search.SearchIndexRef{}, fmt.Errorf("no SearchIndex matched org %q and resource %q", org, resource)
+	if len(matchingIndexes) == 0 {
+		return []search.SearchIndexRef{}, fmt.Errorf("no SearchIndex matched org %q and resource %q", org, resource)
+	}
+
+	return matchingIndexes, nil
 }
 
 func (s *SearchIndexResolver) ListIndices(ctx context.Context, org string) ([]search.SearchIndexRef, error) {
@@ -129,17 +135,15 @@ func (s *SearchIndexResolver) ListIndices(ctx context.Context, org string) ([]se
 	}
 
 	refs := make([]search.SearchIndexRef, 0, len(list.Items))
-	seenResource := make(map[string]string, len(list.Items))
 	for _, item := range list.Items {
 		ref, ok := mapSearchIndexRef(item, orgClusterID, s.cfg)
 		if !ok {
 			continue
 		}
 
-		if existingIndex, exists := seenResource[ref.Resource]; exists && existingIndex != ref.IndexName {
-			return nil, fmt.Errorf("multiple SearchIndex resources match org %q and resource %q", org, ref.Resource)
+		if !slices.Contains(s.cfg.Prefix, ref.IndexPrefix) {
+			continue
 		}
-		seenResource[ref.Resource] = ref.IndexName
 		refs = append(refs, ref)
 	}
 

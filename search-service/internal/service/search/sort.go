@@ -76,3 +76,35 @@ func resolveSortField(field, resource string, ref SearchIndexRef) (string, error
 
 	return "", fmt.Errorf("%w: field %q is not sortable for resource %q", ErrInvalidRequest, field, resource)
 }
+
+func resolveSortFieldMulti(field, resource string, refs []SearchIndexRef) (string, error) {
+	if field == "" {
+		return "", nil
+	}
+
+	allFilterable := make(map[string]struct{})
+	allDefault := make(map[string]struct{})
+	allDefaultFieldTypes := make(map[string]string)
+	for _, ref := range refs {
+		for _, f := range ref.FilterableFields {
+			allFilterable[f] = struct{}{}
+		}
+		for _, f := range ref.DefaultFields {
+			allDefault[f] = struct{}{}
+		}
+		for f, t := range ref.DefaultFieldTypes {
+			if _, exists := allDefaultFieldTypes[f]; !exists {
+				allDefaultFieldTypes[f] = t
+			}
+		}
+	}
+
+	if _, ok := allFilterable[field]; ok {
+		return "filterable_fields." + field, nil
+	}
+	if _, ok := allDefault[field]; ok && allDefaultFieldTypes[field] != "" {
+		return "default_fields." + field + "." + sortSubfield, nil
+	}
+
+	return "", fmt.Errorf("%w: field %q is not sortable for resource %q", ErrInvalidRequest, field, resource)
+}
