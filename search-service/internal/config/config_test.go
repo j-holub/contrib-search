@@ -55,8 +55,8 @@ func TestNewServiceConfigOpenFGADefaults(t *testing.T) {
 func TestNewServiceConfigSearchIndexDefaults(t *testing.T) {
 	cfg := NewServiceConfig()
 
-	if cfg.SearchIndex.Resource != "searchindices" {
-		t.Errorf("SearchIndex.Resource = %q, want %q", cfg.SearchIndex.Resource, "searchindices")
+	if cfg.SearchIndex.Resource != "searchindexes" {
+		t.Errorf("SearchIndex.Resource = %q, want %q", cfg.SearchIndex.Resource, "searchindexes")
 	}
 }
 

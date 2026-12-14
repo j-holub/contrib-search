@@ -92,7 +92,7 @@ func NewServiceConfig() *ServiceConfig {
 			TokenReviewWorkspacePath: "root:orgs",
 			Group:                    "search.platform-mesh.io",
 			Version:                  "v1alpha1",
-			Resource:                 "searchindices",
+			Resource:                 "searchindexes",
 			Prefix:                   []string{"pm-orgs"},
 		},
 		Search: SearchConfig{
