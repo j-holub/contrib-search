@@ -211,4 +211,84 @@ func TestSearchRejectsCursorFromDifferentSort(t *testing.T) {
 	}
 }
 
+func TestResolveSortFieldMulti(t *testing.T) {
+	refs := []SearchIndexRef{
+		{
+			Resource:          "accounts",
+			IndexName:         "idx-a",
+			DefaultFields:     []string{"displayName", "extra"},
+			DefaultFieldTypes: map[string]string{"displayName": "string"},
+			FilterableFields:  []string{"status"},
+		},
+		{
+			Resource:          "accounts",
+			IndexName:         "idx-b",
+			DefaultFields:     []string{"description"},
+			DefaultFieldTypes: map[string]string{"description": "string"},
+			FilterableFields:  []string{"category"},
+		},
+	}
+
+	tests := []struct {
+		name    string
+		field   string
+		want    string
+		wantErr bool
+	}{
+		{
+			name:  "filterable field from first ref",
+			field: "status",
+			want:  "filterable_fields.status",
+		},
+		{
+			name:  "filterable field from second ref",
+			field: "category",
+			want:  "filterable_fields.category",
+		},
+		{
+			name:  "typed default field from first ref",
+			field: "displayName",
+			want:  "default_fields.displayName.sort",
+		},
+		{
+			name:  "typed default field from second ref",
+			field: "description",
+			want:  "default_fields.description.sort",
+		},
+		{
+			name:    "untyped default field",
+			field:   "extra",
+			wantErr: true,
+		},
+		{
+			name:    "field not in any ref",
+			field:   "nonexistent",
+			wantErr: true,
+		},
+		{
+			name:  "empty field",
+			field: "",
+			want:  "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := resolveSortFieldMulti(tt.field, "accounts", refs)
+			if tt.wantErr {
+				if !errors.Is(err, ErrInvalidRequest) {
+					t.Fatalf("expected ErrInvalidRequest, got %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got != tt.want {
+				t.Fatalf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func boolPtr(b bool) *bool { return &b }
