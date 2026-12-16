@@ -41,6 +41,7 @@ spec:
           - --searchindex-group={{ .Values.searchIndex.group }}
           - --searchindex-version={{ .Values.searchIndex.version }}
           - --searchindex-resource={{ .Values.searchIndex.resource }}
+          - --searchindex-prefix={{ .Values.searchIndex.prefix }}
           - --search-default-limit={{ .Values.search.defaultLimit }}
           - --search-max-limit={{ .Values.search.maxLimit }}
           - --search-fetch-batch-size={{ .Values.search.fetchBatchSize }}
