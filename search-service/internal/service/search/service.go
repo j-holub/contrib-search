@@ -805,7 +805,6 @@ func dispatchFieldsMultiIndex(callerFields []string, indexRefs []SearchIndexRef)
 		if isFilterable {
 			filterableSearchFields = append(filterableSearchFields, f)
 		}
-
 	}
 	return exactFields, semanticFields, filterableSearchFields, nil
 }
