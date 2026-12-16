@@ -1502,6 +1502,106 @@ func TestDispatchFieldsFilterableFieldAlsoInDefaultGoesToExact(t *testing.T) {
 	}
 }
 
+func TestDispatchFieldsMultiIndexFilterableInOneDefaultInAnother(t *testing.T) {
+	refs := []SearchIndexRef{
+		{Resource: "accounts", IndexName: "idx-a", DefaultFields: []string{"status"}},
+		{Resource: "accounts", IndexName: "idx-b", FilterableFields: []string{"status"}},
+	}
+	exact, semantic, filterable, err := dispatchFieldsMultiIndex([]string{"status"}, refs)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(exact) != 1 || exact[0] != "status" {
+		t.Fatalf("exactFields = %v, want [status]", exact)
+	}
+	if len(semantic) != 0 {
+		t.Fatalf("semanticFields = %v, want []", semantic)
+	}
+	if len(filterable) != 1 || filterable[0] != "status" {
+		t.Fatalf("filterableSearchFields = %v, want [status]", filterable)
+	}
+}
+
+func TestDispatchFieldsMultiIndexFilterableInOneSemanticInAnother(t *testing.T) {
+	refs := []SearchIndexRef{
+		{Resource: "accounts", IndexName: "idx-a", SemanticFields: []string{"description"}},
+		{Resource: "accounts", IndexName: "idx-b", FilterableFields: []string{"description"}},
+	}
+	exact, semantic, filterable, err := dispatchFieldsMultiIndex([]string{"description"}, refs)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(exact) != 0 {
+		t.Fatalf("exactFields = %v, want []", exact)
+	}
+	if len(semantic) != 1 || semantic[0] != "description" {
+		t.Fatalf("semanticFields = %v, want [description]", semantic)
+	}
+	if len(filterable) != 1 || filterable[0] != "description" {
+		t.Fatalf("filterableSearchFields = %v, want [description]", filterable)
+	}
+}
+
+func TestDispatchFieldsMultiIndexDefaultInOneSemanticInAnother(t *testing.T) {
+	refs := []SearchIndexRef{
+		{Resource: "accounts", IndexName: "idx-a", DefaultFields: []string{"description"}},
+		{Resource: "accounts", IndexName: "idx-b", SemanticFields: []string{"description"}},
+	}
+	exact, semantic, filterable, err := dispatchFieldsMultiIndex([]string{"description"}, refs)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(exact) != 1 || exact[0] != "description" {
+		t.Fatalf("exactFields = %v, want [description]", exact)
+	}
+	if len(semantic) != 1 || semantic[0] != "description" {
+		t.Fatalf("semanticFields = %v, want [description]", semantic)
+	}
+	if len(filterable) != 0 {
+		t.Fatalf("filterableSearchFields = %v, want []", filterable)
+	}
+}
+
+func TestDispatchFieldsMultiIndexDefaultFieldsAcrossRefs(t *testing.T) {
+	refs := []SearchIndexRef{
+		{Resource: "accounts", IndexName: "idx-a", DefaultFields: []string{"kind"}},
+		{Resource: "accounts", IndexName: "idx-b", DefaultFields: []string{"name"}},
+	}
+	exact, semantic, filterable, err := dispatchFieldsMultiIndex([]string{"kind", "name"}, refs)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(exact) != 2 || exact[0] != "kind" || exact[1] != "name" {
+		t.Fatalf("exactFields = %v, want [kind name]", exact)
+	}
+	if len(semantic) != 0 {
+		t.Fatalf("semanticFields = %v, want []", semantic)
+	}
+	if len(filterable) != 0 {
+		t.Fatalf("filterableSearchFields = %v, want []", filterable)
+	}
+}
+
+func TestDispatchFieldsMultiIndexRejectsUnknownField(t *testing.T) {
+	refs := []SearchIndexRef{
+		{Resource: "accounts", IndexName: "idx-a", DefaultFields: []string{"kind"}},
+	}
+	_, _, _, err := dispatchFieldsMultiIndex([]string{"nonexistent"}, refs)
+	if !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("expected ErrInvalidRequest, got %v", err)
+	}
+}
+
+func TestDispatchFieldsMultiIndexRejectsEmptyFields(t *testing.T) {
+	refs := []SearchIndexRef{
+		{Resource: "accounts", IndexName: "idx-a", DefaultFields: []string{"kind"}},
+	}
+	_, _, _, err := dispatchFieldsMultiIndex([]string{}, refs)
+	if !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("expected ErrInvalidRequest, got %v", err)
+	}
+}
+
 func TestSearchAutoHybridWhenIndexHasSemanticFields(t *testing.T) {
 	searcher := &fakeSearcher{pages: []OpenSearchPage{
 		{Hits: []OpenSearchHit{{ID: "1", Sort: []any{1.0, "1"}, Source: map[string]any{"id": "1"}}}},
