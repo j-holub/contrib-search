@@ -62,6 +62,7 @@ service matches the snapshot:
                 - --searchindex-group=search.platform-mesh.io
                 - --searchindex-version=v1alpha1
                 - --searchindex-resource=searchindexes
+                - --searchindex-prefix=pm-orgs
                 - --search-default-limit=20
                 - --search-max-limit=100
                 - --search-fetch-batch-size=100

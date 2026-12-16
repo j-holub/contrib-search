@@ -30,8 +30,14 @@ type fakeResolver struct {
 	err     error
 }
 
-func (f fakeResolver) ResolveIndex(ctx context.Context, org, resource string) (SearchIndexRef, error) {
-	return f.index, f.err
+func (f fakeResolver) ResolveIndex(ctx context.Context, org, resource string) ([]SearchIndexRef, error) {
+	if len(f.indices) > 0 {
+		return f.indices, f.err
+	}
+	if f.index.IndexName != "" {
+		return []SearchIndexRef{f.index}, f.err
+	}
+	return nil, f.err
 }
 
 func (f fakeResolver) ListIndices(ctx context.Context, org string) ([]SearchIndexRef, error) {
@@ -1496,6 +1502,106 @@ func TestDispatchFieldsFilterableFieldAlsoInDefaultGoesToExact(t *testing.T) {
 	}
 }
 
+func TestDispatchFieldsMultiIndexFilterableInOneDefaultInAnother(t *testing.T) {
+	refs := []SearchIndexRef{
+		{Resource: "accounts", IndexName: "idx-a", DefaultFields: []string{"status"}},
+		{Resource: "accounts", IndexName: "idx-b", FilterableFields: []string{"status"}},
+	}
+	exact, semantic, filterable, err := dispatchFieldsMultiIndex([]string{"status"}, refs)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(exact) != 1 || exact[0] != "status" {
+		t.Fatalf("exactFields = %v, want [status]", exact)
+	}
+	if len(semantic) != 0 {
+		t.Fatalf("semanticFields = %v, want []", semantic)
+	}
+	if len(filterable) != 1 || filterable[0] != "status" {
+		t.Fatalf("filterableSearchFields = %v, want [status]", filterable)
+	}
+}
+
+func TestDispatchFieldsMultiIndexFilterableInOneSemanticInAnother(t *testing.T) {
+	refs := []SearchIndexRef{
+		{Resource: "accounts", IndexName: "idx-a", SemanticFields: []string{"description"}},
+		{Resource: "accounts", IndexName: "idx-b", FilterableFields: []string{"description"}},
+	}
+	exact, semantic, filterable, err := dispatchFieldsMultiIndex([]string{"description"}, refs)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(exact) != 0 {
+		t.Fatalf("exactFields = %v, want []", exact)
+	}
+	if len(semantic) != 1 || semantic[0] != "description" {
+		t.Fatalf("semanticFields = %v, want [description]", semantic)
+	}
+	if len(filterable) != 1 || filterable[0] != "description" {
+		t.Fatalf("filterableSearchFields = %v, want [description]", filterable)
+	}
+}
+
+func TestDispatchFieldsMultiIndexDefaultInOneSemanticInAnother(t *testing.T) {
+	refs := []SearchIndexRef{
+		{Resource: "accounts", IndexName: "idx-a", DefaultFields: []string{"description"}},
+		{Resource: "accounts", IndexName: "idx-b", SemanticFields: []string{"description"}},
+	}
+	exact, semantic, filterable, err := dispatchFieldsMultiIndex([]string{"description"}, refs)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(exact) != 1 || exact[0] != "description" {
+		t.Fatalf("exactFields = %v, want [description]", exact)
+	}
+	if len(semantic) != 1 || semantic[0] != "description" {
+		t.Fatalf("semanticFields = %v, want [description]", semantic)
+	}
+	if len(filterable) != 0 {
+		t.Fatalf("filterableSearchFields = %v, want []", filterable)
+	}
+}
+
+func TestDispatchFieldsMultiIndexDefaultFieldsAcrossRefs(t *testing.T) {
+	refs := []SearchIndexRef{
+		{Resource: "accounts", IndexName: "idx-a", DefaultFields: []string{"kind"}},
+		{Resource: "accounts", IndexName: "idx-b", DefaultFields: []string{"name"}},
+	}
+	exact, semantic, filterable, err := dispatchFieldsMultiIndex([]string{"kind", "name"}, refs)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(exact) != 2 || exact[0] != "kind" || exact[1] != "name" {
+		t.Fatalf("exactFields = %v, want [kind name]", exact)
+	}
+	if len(semantic) != 0 {
+		t.Fatalf("semanticFields = %v, want []", semantic)
+	}
+	if len(filterable) != 0 {
+		t.Fatalf("filterableSearchFields = %v, want []", filterable)
+	}
+}
+
+func TestDispatchFieldsMultiIndexRejectsUnknownField(t *testing.T) {
+	refs := []SearchIndexRef{
+		{Resource: "accounts", IndexName: "idx-a", DefaultFields: []string{"kind"}},
+	}
+	_, _, _, err := dispatchFieldsMultiIndex([]string{"nonexistent"}, refs)
+	if !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("expected ErrInvalidRequest, got %v", err)
+	}
+}
+
+func TestDispatchFieldsMultiIndexRejectsEmptyFields(t *testing.T) {
+	refs := []SearchIndexRef{
+		{Resource: "accounts", IndexName: "idx-a", DefaultFields: []string{"kind"}},
+	}
+	_, _, _, err := dispatchFieldsMultiIndex([]string{}, refs)
+	if !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("expected ErrInvalidRequest, got %v", err)
+	}
+}
+
 func TestSearchAutoHybridWhenIndexHasSemanticFields(t *testing.T) {
 	searcher := &fakeSearcher{pages: []OpenSearchPage{
 		{Hits: []OpenSearchHit{{ID: "1", Sort: []any{1.0, "1"}, Source: map[string]any{"id": "1"}}}},
@@ -1614,5 +1720,248 @@ func TestSearchMultiIndexDispatchesFilterableFields(t *testing.T) {
 	}
 	if len(req.FilterableSearchFields) != 1 || req.FilterableSearchFields[0] != "status" {
 		t.Fatalf("expected FilterableSearchFields=[status], got %v", req.FilterableSearchFields)
+	}
+}
+
+func TestSearchResourceSpecificMultiIndexDispatchesToAllIndices(t *testing.T) {
+	searcher := &fakeSearcher{pages: []OpenSearchPage{
+		{Hits: []OpenSearchHit{{ID: "1", Sort: []any{1.0, "1"}, Source: map[string]any{"id": "1"}}}},
+	}}
+	svc := NewService(
+		fakeResolver{indices: []SearchIndexRef{
+			{IndexName: "idx-a", Resource: "accounts", DefaultFields: []string{"kind"}},
+			{IndexName: "idx-b", Resource: "accounts", DefaultFields: []string{"kind", "name"}},
+		}},
+		searcher,
+		&fakeAuthorizer{},
+		nil,
+		ServiceConfig{},
+	)
+	_, err := svc.Search(context.Background(), SearchRequest{
+		Organization: "acme", User: "alice@example.com", Query: "foo",
+		Resource: "accounts",
+	})
+	if err != nil {
+		t.Fatalf("Search returned error: %v", err)
+	}
+	req := searcher.reqs[0]
+	if len(req.Indices) != 2 || req.Indices[0] != "idx-a" || req.Indices[1] != "idx-b" {
+		t.Fatalf("expected Indices=[idx-a idx-b], got %v", req.Indices)
+	}
+}
+
+func TestSearchResourceSpecificMultiIndexUnionsFilterableFields(t *testing.T) {
+	searcher := &fakeSearcher{pages: []OpenSearchPage{
+		{Hits: []OpenSearchHit{{ID: "1", Sort: []any{1.0, "1"}, Source: map[string]any{"id": "1"}}}},
+	}}
+	svc := NewService(
+		fakeResolver{indices: []SearchIndexRef{
+			{IndexName: "idx-a", Resource: "accounts", DefaultFields: []string{"kind"}, FilterableFields: []string{"status"}},
+			{IndexName: "idx-b", Resource: "accounts", DefaultFields: []string{"kind"}, FilterableFields: []string{"category"}},
+		}},
+		searcher,
+		&fakeAuthorizer{},
+		nil,
+		ServiceConfig{},
+	)
+	_, err := svc.Search(context.Background(), SearchRequest{
+		Organization: "acme", User: "alice@example.com", Query: "foo",
+		Resource: "accounts",
+		Filters:  map[string][]string{"category": {"A"}},
+	})
+	if err != nil {
+		t.Fatalf("Search returned error: %v", err)
+	}
+	req := searcher.reqs[0]
+	if req.Filters["category"] == nil || req.Filters["category"][0] != "A" {
+		t.Fatalf("expected filter on category, got %v", req.Filters)
+	}
+}
+
+func TestSearchResourceSpecificMultiIndexSortResolvesAcrossRefs(t *testing.T) {
+	searcher := &fakeSearcher{pages: []OpenSearchPage{
+		{Hits: []OpenSearchHit{{ID: "1", Sort: []any{"val", 1.0, "1", "idx-a"}, Source: map[string]any{"id": "1"}}}},
+	}}
+	svc := NewService(
+		fakeResolver{indices: []SearchIndexRef{
+			{IndexName: "idx-a", Resource: "accounts", DefaultFields: []string{"kind"}, FilterableFields: []string{"status"}},
+			{IndexName: "idx-b", Resource: "accounts", DefaultFields: []string{"kind"}, FilterableFields: []string{"category"}},
+		}},
+		searcher,
+		&fakeAuthorizer{results: []AuthorizationResult{{Allowed: []bool{true}}}},
+		nil,
+		ServiceConfig{DefaultLimit: 1, MaxLimit: 100, FetchBatchSize: 2, MaxScannedHits: 1000},
+	)
+	_, err := svc.Search(context.Background(), SearchRequest{
+		Organization: "acme", User: "alice@example.com",
+		Resource:  "accounts",
+		SortField: "category",
+	})
+	if err != nil {
+		t.Fatalf("Search returned error: %v", err)
+	}
+	if got := searcher.reqs[0].SortField; got != "filterable_fields.category" {
+		t.Fatalf("expected sort on filterable_fields.category, got %q", got)
+	}
+}
+
+func TestSearchResourceSpecificMultiIndexUnionsSemanticFields(t *testing.T) {
+	searcher := &fakeSearcher{pages: []OpenSearchPage{
+		{Hits: []OpenSearchHit{{ID: "1", Sort: []any{1.0, "1"}, Source: map[string]any{"id": "1"}}}},
+	}}
+	svc := NewService(
+		fakeResolver{indices: []SearchIndexRef{
+			{IndexName: "idx-a", Resource: "accounts", DefaultFields: []string{"kind"}, SemanticFields: []string{"summary"}},
+			{IndexName: "idx-b", Resource: "accounts", DefaultFields: []string{"kind"}, SemanticFields: []string{"description"}},
+		}},
+		searcher,
+		&fakeAuthorizer{},
+		nil,
+		ServiceConfig{},
+	)
+	_, err := svc.Search(context.Background(), SearchRequest{
+		Organization: "acme", User: "alice@example.com", Query: "foo",
+		Resource: "accounts",
+	})
+	if err != nil {
+		t.Fatalf("Search returned error: %v", err)
+	}
+	req := searcher.reqs[0]
+	if len(req.SemanticFields) != 2 {
+		t.Fatalf("expected 2 semantic fields, got %v", req.SemanticFields)
+	}
+}
+
+func TestFilterValuesMultiIndexQueriesAllIndices(t *testing.T) {
+	searcher := &fakeSearcher{pages: []OpenSearchPage{
+		{Hits: []OpenSearchHit{
+			{ID: "1", Source: map[string]any{"filterable_fields": map[string]any{"category": "A"}}},
+		}},
+	}}
+	svc := NewService(
+		fakeResolver{indices: []SearchIndexRef{
+			{IndexName: "idx-a", Resource: "accounts", FilterableFields: []string{"status"}},
+			{IndexName: "idx-b", Resource: "accounts", FilterableFields: []string{"category"}},
+		}},
+		searcher,
+		&fakeAuthorizer{results: []AuthorizationResult{{Allowed: []bool{true}}}},
+		nil,
+		ServiceConfig{FetchBatchSize: 10, MaxScannedHits: 100},
+	)
+	resp, err := svc.FilterValues(context.Background(), FilterValuesRequest{
+		Organization: "acme", User: "alice@example.com",
+		Resource: "accounts", Field: "category",
+	})
+	if err != nil {
+		t.Fatalf("FilterValues returned error: %v", err)
+	}
+	if len(resp.Values) != 1 || resp.Values[0] != "A" {
+		t.Fatalf("expected [A], got %v", resp.Values)
+	}
+	req := searcher.reqs[0]
+	if len(req.Indices) != 2 || req.Indices[0] != "idx-a" || req.Indices[1] != "idx-b" {
+		t.Fatalf("expected Indices=[idx-a idx-b], got %v", req.Indices)
+	}
+}
+
+func TestFilterValuesMultiIndexRejectsFieldNotInAnyRef(t *testing.T) {
+	svc := NewService(
+		fakeResolver{indices: []SearchIndexRef{
+			{IndexName: "idx-a", Resource: "accounts", FilterableFields: []string{"status"}},
+			{IndexName: "idx-b", Resource: "accounts", FilterableFields: []string{"category"}},
+		}},
+		&fakeSearcher{},
+		&fakeAuthorizer{},
+		nil,
+		ServiceConfig{FetchBatchSize: 10, MaxScannedHits: 100},
+	)
+	_, err := svc.FilterValues(context.Background(), FilterValuesRequest{
+		Organization: "acme", User: "alice@example.com",
+		Resource: "accounts", Field: "nonexistent",
+	})
+	if !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("expected ErrInvalidRequest, got %v", err)
+	}
+}
+
+func TestListResourcesReturnsBothResources(t *testing.T) {
+	svc := NewService(
+		fakeResolver{indices: []SearchIndexRef{
+			{IndexName: "idx-a", Resource: "accounts", DefaultFields: []string{"name"}, FilterableFields: []string{"status"}},
+			{IndexName: "idx-b", Resource: "products", DefaultFields: []string{"title"}, FilterableFields: []string{"category"}},
+		}},
+		&fakeSearcher{},
+		&fakeAuthorizer{},
+		nil,
+		ServiceConfig{},
+	)
+	resp, err := svc.ListResources(context.Background(), SearchResourcesRequest{Organization: "acme"})
+	if err != nil {
+		t.Fatalf("ListResources returned error: %v", err)
+	}
+	if len(resp.Resources) != 2 {
+		t.Fatalf("expected 2 resources, got %d", len(resp.Resources))
+	}
+	if resp.Resources[0].Resource != "accounts" || resp.Resources[1].Resource != "products" {
+		t.Fatalf("unexpected resources: %+v", resp.Resources)
+	}
+}
+
+func TestListResourcesMergesFieldsForSameResource(t *testing.T) {
+	svc := NewService(
+		fakeResolver{indices: []SearchIndexRef{
+			{IndexName: "idx-a", Resource: "accounts", DefaultFields: []string{"name"}, FilterableFields: []string{"status"}, SemanticFields: []string{"summary"}},
+			{IndexName: "idx-b", Resource: "accounts", DefaultFields: []string{"description"}, FilterableFields: []string{"category"}, SemanticFields: []string{"notes"}},
+		}},
+		&fakeSearcher{},
+		&fakeAuthorizer{},
+		nil,
+		ServiceConfig{},
+	)
+	resp, err := svc.ListResources(context.Background(), SearchResourcesRequest{Organization: "acme"})
+	if err != nil {
+		t.Fatalf("ListResources returned error: %v", err)
+	}
+	if len(resp.Resources) != 1 {
+		t.Fatalf("expected 1 resource, got %d", len(resp.Resources))
+	}
+	r := resp.Resources[0]
+	if r.Resource != "accounts" {
+		t.Fatalf("unexpected resource: %s", r.Resource)
+	}
+	wantDefault := []string{"description", "name"}
+	wantFilterable := []string{"category", "status"}
+	wantSemantic := []string{"notes", "summary"}
+	if len(r.DefaultFields) != 2 || r.DefaultFields[0] != wantDefault[0] || r.DefaultFields[1] != wantDefault[1] {
+		t.Fatalf("expected DefaultFields=%v, got %v", wantDefault, r.DefaultFields)
+	}
+	if len(r.FilterableFields) != 2 || r.FilterableFields[0] != wantFilterable[0] || r.FilterableFields[1] != wantFilterable[1] {
+		t.Fatalf("expected FilterableFields=%v, got %v", wantFilterable, r.FilterableFields)
+	}
+	if len(r.SemanticFields) != 2 || r.SemanticFields[0] != wantSemantic[0] || r.SemanticFields[1] != wantSemantic[1] {
+		t.Fatalf("expected SemanticFields=%v, got %v", wantSemantic, r.SemanticFields)
+	}
+}
+
+func TestListResourcesSkipsEmptyResource(t *testing.T) {
+	svc := NewService(
+		fakeResolver{indices: []SearchIndexRef{
+			{IndexName: "idx-a", Resource: "accounts", DefaultFields: []string{"name"}},
+			{IndexName: "idx-b", Resource: "", DefaultFields: []string{"title"}},
+		}},
+		&fakeSearcher{},
+		&fakeAuthorizer{},
+		nil,
+		ServiceConfig{},
+	)
+	resp, err := svc.ListResources(context.Background(), SearchResourcesRequest{Organization: "acme"})
+	if err != nil {
+		t.Fatalf("ListResources returned error: %v", err)
+	}
+	if len(resp.Resources) != 1 {
+		t.Fatalf("expected 1 resource, got %d", len(resp.Resources))
+	}
+	if resp.Resources[0].Resource != "accounts" {
+		t.Fatalf("unexpected resource: %s", resp.Resources[0].Resource)
 	}
 }

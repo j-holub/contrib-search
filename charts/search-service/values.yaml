@@ -59,6 +59,7 @@ searchIndex:
   group: "search.platform-mesh.io"
   version: "v1alpha1"
   resource: "searchindexes"
+  prefix: "pm-orgs"
 
 search:
   defaultLimit: 20
