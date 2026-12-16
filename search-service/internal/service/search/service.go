@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"go.platform-mesh.io/golang-commons/logger"
+
 	"go.platform-mesh.io/search-service/internal/observability"
 	"go.platform-mesh.io/search-service/internal/stringset"
 )
@@ -802,9 +803,10 @@ func dispatchFieldsMultiIndex(callerFields []string, indexRefs []SearchIndexRef)
 		if isSemantic {
 			semanticFields = append(semanticFields, f)
 		}
-		if isFilterable && !isDefault && !isSemantic {
+		if isFilterable {
 			filterableSearchFields = append(filterableSearchFields, f)
 		}
+
 	}
 	return exactFields, semanticFields, filterableSearchFields, nil
 }
